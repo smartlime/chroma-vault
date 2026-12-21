@@ -1,0 +1,20 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local builds and release artwork
+*.sna
+*.tap
+/preview-*
+/design/cassette/
+/design/menu/original-title.png
+/design/menu/menu.png
+/design/menu/menu.scr
+/design/type/type-specimen.scr
+/art/font.bin
+
+# Generated atlas, solution and captures
+/world/maps.bin
+/world/ROUTE.md
+/world/*.png
