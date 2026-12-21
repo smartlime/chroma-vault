@@ -6,17 +6,29 @@ A maze shooter for the ZX Spectrum 48K by Evgeny Varnakov.
 
 Your brother calls at three in the morning. He’s trapped in the control room. Between you and him lie 42 rooms, six coloured keys and a Wraith that can walk through walls.
 
+<p align="center">
+  <img src="docs/screenshots/title.png" width="512" alt="Chroma Vault title screen with a detective facing a mechanical eye">
+  <br>
+  <em>The title screen, just after loading.</em>
+</p>
+
 ## Getting started
 
 Open `ChromaVault.sna` in a 48K emulator, or load `ChromaVault.tap` with `LOAD ""` and start tape playback.
 
-On the title screen, press **Space** to play with the keyboard, **Fire** to use a joystick or **Enter** to set up the controls.
+Press **Space** to start with the keyboard or **Fire** to play with a joystick. **Enter** opens the controls menu.
 
 The game uses flashing colours and moving patterns.
 
 ## Inside the Vault
 
 Find all six keys and touch the rainbow core. The first five keys open matching locks. The sixth activates the core. You keep every key you find.
+
+<p align="center">
+  <img src="docs/screenshots/game.png" width="512" alt="Relay Dock with three patrol robots, a city skyline and exits to the east and south">
+  <br>
+  <em>Room 01: Relay Dock. Head east or south to look for the cyan key.</em>
+</p>
 
 - **Cyan chevrons** mark open doors. Aim for the centre of the doorway.
 - **Flashing locks** show which colour key you need.
@@ -53,13 +65,17 @@ Cursor and Sinclair 1 share the same fire key. On the title screen, **Caps Shift
 
 Press **R** in setup to redefine up, down, left, right and fire, in that order. **Enter** cancels. If you assign a menu key to fire, hold **Caps Shift** with that key to select its menu command. Your settings last until you reload the game.
 
-![Chroma Vault controls menu in action](design/menu/menu-motion.gif)
+<p align="center">
+  <img src="design/menu/menu-motion.gif" width="512" alt="Chroma Vault controls menu in action">
+</p>
 
 ## Graphics and sound
 
 The lettering along the bottom of the original title screen grew into **Vault Micro**, a proportional pixel font designed specifically for Chroma Vault. At just five pixels tall, it fits the room name, key collection and visit counter into two rows above the maze.
 
-![Vault Micro: alphabet, numerals, punctuation and in-game text](design/type/type-specimen.png)
+<p align="center">
+  <img src="design/type/type-specimen.png" width="512" alt="Vault Micro: alphabet, numerals, punctuation and in-game text">
+</p>
 
 A scanner sweeps the room one column at a time. As you explore, the scenery shifts from a city skyline to an oscilloscope trace between coils and a face rising from a wireframe grid.
 
