@@ -68,6 +68,9 @@ portal_skip:
     or a
     ret z
     ld de,(prize_pos)
+    call foreground_cell
+    jr nz,prize_halo
+    ld a,(prize_kind)
     cp 11
     jr z,core_gem
     ld a,(prize_colour)
@@ -184,7 +187,8 @@ halo_draw:
     call feature_blit
     jr halo_next
 halo_clean:
-    call restore_cell
+    call foreground_cell
+    call z,restore_cell
 halo_next:
     ld hl,halo_phase
     inc (hl)
@@ -286,6 +290,10 @@ portal_blit:
     pop de
     ret
 feature_blit:
+    push hl
+    call foreground_cell
+    pop hl
+    ret nz
     inc d
     inc d
     inc d

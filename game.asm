@@ -42,6 +42,8 @@ endif
     call title_bindings
     call title_input
 new_game:
+    ld a,r
+    ld (patrol_seed),a
     xor a
     ld (room),a
     ld (checkpoint_room),a
@@ -68,7 +70,6 @@ new_game:
     ld (checkpoint_entry),de
     call load_room
 game_loop:
-    halt
     call system_edges
     bit 6,a
     jp nz,warp_to_core
@@ -77,7 +78,7 @@ game_loop:
     jr nz,game_loop
     ld hl,tick
     inc (hl)
-    call erase_movers
+    call begin_movers
     ld a,(system_held)
     and 0x17
     jr z,game_read_input
@@ -92,18 +93,30 @@ game_direction:
     or a
     jr nz,handle_state
     call update_shots
+    call tick_shield
     call update_enemies
     call update_plasma
     ld a,(state)
     or a
     jr nz,handle_state
+    ; Finish AI, sprite priority and address calculations before the interrupt.
+    ld hl,frame_cells
+    ld (frame_write),hl
+    call draw_movers
+    call clean_vacated
+    ld hl,(frame_write)
+    ld (hl),0
+    xor a
+    ld (frame_write+1),a
+frame_ready:
+    halt
+    call present_cells
     call scan_arena
     call animate_features
     call pulse_rails
     call update_radar
-    call draw_movers
     call play_fx
-    jr game_loop
+    jp game_loop
 handle_state:
     cp 1
     jr z,next_room
@@ -114,7 +127,7 @@ next_room:
     call load_room
     ld a,20
     ld (shield),a
-    jr game_loop
+    jp game_loop
 lose_life:
     ld a,5
     call set_fx
@@ -308,6 +321,7 @@ load_room:
     ld (player),hl
 load_room_at_player:
     xor a
+    ld (sprite_bytes),a
     ld (state),a
     ld (cooldown),a
     ld (lock_flash),a
@@ -316,7 +330,7 @@ load_room_at_player:
     ld (shot_b+4),a
     ld (age),a
     ld (age+1),a
-    ld (enemies+15),a
+    ld (wraith+3),a
     ld (stun),a
     ld (plasma_active),a
     ld (move_wait),a
@@ -384,16 +398,34 @@ palette_ready:
     ld a,3
     jp set_fx
 spawn_enemies:
-    ld a,(room)
-    add a,a
+    ; Use the high two bits: the low bits repeat every four rolls.
+    ld a,(patrol_seed)
     ld b,a
     add a,a
+    add a,a
     add a,b
-    ld hl,spawns
-    call index_a
+    add a,1
+    ld (patrol_seed),a
+    rlca
+    rlca
+    and 3
+    add a,2
+    ld b,a
+    inc a
+    ld (actor_count),a
+    ld a,(room)
+    ld l,a
+    ld h,0
+    add hl,hl
+    ld d,h
+    ld e,l
+    add hl,hl
+    add hl,hl
+    add hl,de                 ; 10 bytes of safe spawn coordinates per room
+    ld de,spawns
+    add hl,de
     ld ix,enemies
     ld de,4
-    ld b,3
 spawn_loop:
     ld a,(hl)
     ld (ix+0),a
@@ -401,9 +433,12 @@ spawn_loop:
     ld a,(hl)
     ld (ix+1),a
     inc hl
+    ld (ix+2),14
     ld (ix+3),1
     add ix,de
     djnz spawn_loop
+    ld a,16
+    ld (enemies+6),a           ; the second slot fires plasma
     ld a,25
     ld (enemy_clock),a
     ld a,15
@@ -500,8 +535,9 @@ step_shot:
 shot_moves:
     ld (ix+0),e
     ld (ix+1),d
-    ld iy,enemies
-    ld b,4
+    ld iy,wraith
+    ld a,(actor_count)
+    ld b,a
 shot_collide:
     bit 0,(iy+3)
     jr z,test_next
@@ -534,13 +570,14 @@ test_next:
     djnz shot_collide
     ret
 
-update_enemies:
+tick_shield:
     ld hl,shield
     ld a,(hl)
     or a
-    jr z,shield_done
+    ret z
     dec (hl)
-shield_done:
+    ret
+update_enemies:
     ld a,(freeze_monsters)
     or a
     jp nz,touch_enemies
@@ -579,18 +616,18 @@ age_ready:
     jr z,siren
     cp 128
     jr nz,robot_tick
-    ld a,(enemies+15)
+    ld a,(wraith+3)
     or a
     jr nz,robot_tick
     ld a,1
-    ld (enemies+15),a
+    ld (wraith+3),a
     ld de,(player)
     ld a,31
     sub e
-    ld (enemies+12),a
+    ld (wraith),a
     ld a,17
     sub d
-    ld (enemies+13),a
+    ld (wraith+1),a
 siren:
     ld a,7
     call set_fx
@@ -624,13 +661,24 @@ alarm_done:
     ld hl,gait
     inc (hl)
     ld ix,enemies
-    call track_enemy
-    ld ix,enemies+4
+    ld a,(actor_count)
+    dec a
+    ld b,a
+patrol_move:
+    ld a,(ix+2)
+    cp 16
+    jr nz,patrol_step
     ld a,(gait)
     and 1
-    call z,track_enemy
-    ld ix,enemies+8
+    jr nz,patrol_next
+patrol_step:
+    push bc
     call track_enemy
+    pop bc
+patrol_next:
+    ld de,4
+    add ix,de
+    djnz patrol_move
 wraith_tick:
     ld hl,stun
     ld a,(hl)
@@ -643,12 +691,13 @@ wraith_awake:
     dec (hl)
     jr nz,touch_enemies
     ld (hl),13
-    ld ix,enemies+12
+    ld ix,wraith
     call track_enemy
 touch_enemies:
-    ld ix,enemies
+    ld ix,wraith
     ld de,(player)
-    ld b,4
+    ld a,(actor_count)
+    ld b,a
 touch_loop:
     bit 0,(ix+3)
     jr z,touch_next
@@ -721,11 +770,39 @@ enemy_step:
     jr z,enemy_commit
     call tile_at
     cp 4
-    jr c,enemy_commit
+    jr c,enemy_clearance
     cp 10
-    jr nc,enemy_commit
+    jr nc,enemy_clearance
     or a
     ret
+enemy_clearance:
+    ; A group in a corridor must queue rather than merge into one sprite.
+    ld hl,enemies
+    ld a,(actor_count)
+    dec a
+    ld b,a
+    ld c,4
+enemy_occupied:
+    ld a,(hl)
+    cp e
+    jr nz,enemy_next
+    inc hl
+    ld a,(hl)
+    dec hl
+    cp d
+    jr nz,enemy_next
+    push hl
+    inc hl
+    inc hl
+    inc hl
+    ld a,(hl)
+    pop hl
+    or a
+    ret nz
+enemy_next:
+    ld a,c
+    call index_a
+    djnz enemy_occupied
 enemy_commit:
     ld (ix+0),e
     ld (ix+1),d
@@ -907,6 +984,9 @@ blit:
     ld a,h
     add a,0x58
     ld h,a
+    ld a,(frame_write+1)
+    or a
+    jp nz,queue_cell
     ld (hl),c
     ; Spectrum bitmap address for the first scan line in a character.
     ld a,d
@@ -915,6 +995,7 @@ blit:
     ld h,a
     ex de,hl
     pop hl
+blit_rows:
     ld b,8
 blit_loop:
     ld a,(hl)
@@ -924,52 +1005,152 @@ blit_loop:
     djnz blit_loop
     ret
 
-erase_movers:
-    ld de,(player)
-    call restore_cell
-    ld ix,enemies
-    ld b,4
-erase_robot:
-    push bc
-    bit 0,(ix+3)
-    jr z,erase_skip
-    ld e,(ix+0)
-    ld d,(ix+1)
-    call restore_cell
-erase_skip:
-    ld de,4
-    add ix,de
-    pop bc
-    djnz erase_robot
-    ld ix,shot_a
-    call erase_shot
-    ld ix,shot_b
-    call erase_shot
-    ld a,(plasma_active)
-    or a
-    jr z,erase_burst
-    ld de,(plasma_pos)
-    call restore_cell
-erase_burst:
-    ld a,(burst_time)
+; At most 15 sprites and 15 vacated cells. The low byte of a cell's
+; bitmap address is the same as the low byte of its attribute address.
+frame_cells: ds 30*6+1
+frame_write: dw 0
+queue_cell:
+    ld a,d
+    and 0x18
+    or 0x40
+    ld b,a
+    ex de,hl
+    ld hl,(frame_write)
+    ld (hl),d
+    inc hl
+    ld (hl),e
+    inc hl
+    ld (hl),c
+    inc hl
+    ld (hl),b
+    inc hl
+    pop de
+    ld (hl),e
+    inc hl
+    ld (hl),d
+    inc hl
+    ld (frame_write),hl
+    ret
+
+present_cells:
+    ld hl,frame_cells
+present_next:
+    ld a,(hl)
     or a
     ret z
-    ld a,1
-    call burst_shards
+    ld d,a
+    inc hl
+    ld e,(hl)
+    inc hl
+    ld a,(hl)
+    ld (de),a
+    inc hl
+    ld d,(hl)
+    inc hl
+    ld c,(hl)
+    inc hl
+    ld b,(hl)
+    inc hl
+    push hl
+    ld h,b
+    ld l,c
+    call blit_rows
+    pop hl
+    jr present_next
+
+; Up to 15 occupied cells: player, 6 enemies, 3 shots, burst and 4 shards.
+; Bit 7 is unused in the terrain colours and is never copied to video RAM.
+sprite_bytes: db 0
+sprite_cells: ds 30
+old_bytes: db 0
+old_cells: ds 30
+
+begin_movers:
     ld hl,burst_time
+    ld a,(hl)
+    or a
+    jr z,save_cells
     dec (hl)
-    ld de,(burst_pos)
-    jp restore_cell
-erase_shot:
-    bit 0,(ix+4)
+save_cells:
+    ld a,(sprite_bytes)
+    ld (old_bytes),a
+    or a
     ret z
+    ld c,a
+    ld b,0
+    ld hl,sprite_cells
+    ld de,old_cells
+    ldir
+    srl a
+    ld b,a
+    ld ix,old_cells
+unmark_cell:
     ld e,(ix+0)
     ld d,(ix+1)
-    jp restore_cell
+    call foreground_cell
+    res 7,(hl)
+    inc ix
+    inc ix
+    djnz unmark_cell
+    xor a
+    ld (sprite_bytes),a
+    ret
+
+clean_vacated:
+    ld a,(old_bytes)
+    srl a
+    ret z
+    ld b,a
+    ld ix,old_cells
+clean_cell:
+    push bc
+    ld e,(ix+0)
+    ld d,(ix+1)
+    call foreground_cell
+    call z,restore_cell
+    pop bc
+    inc ix
+    inc ix
+    djnz clean_cell
+    ret
+
+foreground_cell:
+    call map_offset
+    push bc
+    ld bc,base_ink
+    add hl,bc
+    pop bc
+    bit 7,(hl)
+    ret
+
+; Front to back: never let a fragment or background effect hide an actor.
+draw_sprite:
+    push af
+    call foreground_cell
+    jr nz,sprite_covered
+    set 7,(hl)
+    ld hl,sprite_cells
+    ld a,(sprite_bytes)
+    call index_a
+    ld (hl),e
+    inc hl
+    ld (hl),d
+    ld hl,sprite_bytes
+    inc (hl)
+    inc (hl)
+    pop af
+    jp draw_actor
+sprite_covered:
+    pop af
+    ret
 
 draw_movers:
-    ld ix,enemies
-    ld b,4
+    call draw_player
+    call draw_shots
+    call draw_plasma
+    ld ix,wraith
+    ld a,(actor_count)
+    ld b,a
 draw_robot:
     push bc
     bit 0,(ix+3)
@@ -998,20 +1179,15 @@ draw_robot:
     ld c,0x41
 robot_ink:
     ld a,b
-    call draw_actor
+    call draw_sprite
 draw_skip:
     ld de,4
     add ix,de
     pop bc
     djnz draw_robot
-    ld ix,shot_a
-    call draw_shot
-    ld ix,shot_b
-    call draw_shot
-    call draw_plasma
     ld a,(burst_time)
     or a
-    jr z,draw_player
+    ret z
     xor a
     call burst_shards
     ld a,(burst_time)
@@ -1020,7 +1196,7 @@ draw_skip:
     add a,21
     ld de,(burst_pos)
     ld c,0x56
-    call draw_actor
+    jp draw_sprite
 draw_player:
     ld a,(shield)
     and 2
@@ -1033,7 +1209,11 @@ draw_player:
     and 1
     add a,12
     ld c,0x47
-    jp draw_actor
+    jp draw_sprite
+draw_shots:
+    ld ix,shot_a
+    call draw_shot
+    ld ix,shot_b
 draw_shot:
     bit 0,(ix+4)
     ret z
@@ -1041,7 +1221,7 @@ draw_shot:
     ld d,(ix+1)
     ld a,20
     ld c,0x47
-    jp draw_actor
+    jp draw_sprite
 
 ; A moving wave changes only local wall/feature attributes. Bitmap detail stays put.
 scan_arena:
@@ -1050,7 +1230,6 @@ scan_arena:
     ld e,a
     ld d,0
     ld hl,base_ink
-    ld a,e
     call index_a
     ld a,e
     add a,0x60
@@ -1058,8 +1237,11 @@ scan_arena:
     ld d,0x58
     ld b,18
 scan_column:
+    bit 7,(hl)
+    jr nz,scan_advance
     ld a,(hl)
     ld (de),a
+scan_advance:
     ld a,l
     add a,32
     ld l,a
@@ -1080,6 +1262,8 @@ scan_video_ok:
     ld d,0
 scan_light:
     push de
+    call foreground_cell
+    jr nz,scan_next
     call tile_at
     cp 4
     jr nc,scan_solid
@@ -1545,7 +1729,7 @@ radar_empty:
     inc e
     dec h
     jr nz,radar_bar
-    ld a,(enemies+15)
+    ld a,(wraith+3)
     or a
     ret z
     ld de,0x161a
@@ -2118,11 +2302,11 @@ draw_plasma:
     add a,24
     ld de,(plasma_pos)
     ld c,0x53
-    jp draw_actor
+    jp draw_sprite
 
 ; Four hot fragments spread out from the impact, with clipping at the room edge.
 burst_shards:
-    ld (shard_erase),a
+    ld (shard_direct),a
     ld a,(burst_time)
     cp 7
     ld b,1
@@ -2156,19 +2340,24 @@ shard:
     cp 18
     ret nc
     push bc
-    ld a,(shard_erase)
+    ld a,(shard_direct)
     or a
-    jr nz,shard_restore
+    jr nz,shard_signal
+    call tile_at
+    cp 4
+    jr nc,shard_done
+    ld a,25
+    ld c,0x46
+    call draw_sprite
+    jr shard_done
+shard_signal:
     ld a,25
     ld c,0x46
     call draw_actor
+shard_done:
     pop bc
     ret
-shard_restore:
-    call restore_cell
-    pop bc
-    ret
-shard_erase: db 0
+shard_direct: db 0
 
 ; HL points to packed data. DE advances through the output in display RAM
 ; or the room buffer. Backward copies can overlap, including repeated bytes.
@@ -2307,7 +2496,11 @@ plasma_pos: dw 0
 plasma_dir: dw 0
 burst_pos: dw 0
 burst_time: db 0
-enemies: db 0,0,14,0, 0,0,16,0, 0,0,14,0, 0,0,18,0
+patrol_seed: db 0
+actor_count: db 0
+; One reserved Wraith slot followed by the active prefix of the patrol.
+wraith: db 0,0,18,0
+enemies: defs 5*4
 fx_id: db 0
 fx_left: db 0
 

@@ -271,7 +271,7 @@ atlas_skip:
     ret
 
 atlas_number:
-    ld b,'0'
+    ld b,0
 atlas_tens:
     cp 10
     jr c,atlas_digits
@@ -281,11 +281,19 @@ atlas_tens:
 atlas_digits:
     push af
     ld a,b
-    call put_char
+    call atlas_digit
     inc e
     pop af
-    add a,'0'
-    jp put_char
+    add a,10
+atlas_digit:
+    add a,a
+    add a,a
+    add a,a
+    ld hl,atlas_digit_table
+    call index_a
+    jp atlas_glyph
+
+atlas_digit_table: incbin "atlas-digits.bin"
 
 atlas_pulse:
     ld hl,atlas_clock

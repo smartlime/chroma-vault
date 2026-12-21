@@ -107,11 +107,11 @@ def berths(room, field):
     result = []
     def clearance(i):
         return min(abs(i%32-j%32)+abs(i//32-j//32) for j in anchors)
-    for _ in range(3):
-        candidates = [i for i,t in enumerate(field) if t == 0
-                      and 4 <= i%32 <= 27 and 3 <= i//32 <= 14]
+    candidates = [i for i,t in enumerate(field) if t == 0 and clearance(i) >= 7
+                  and 4 <= i%32 <= 27 and 3 <= i//32 <= 14]
+    for _ in range(5):
         point = max(candidates, key=lambda i: (clearance(i), (i*37+room*71)%577))
-        assert clearance(point) >= 7, room
+        assert clearance(point) >= 4, room
         anchors.append(point)
         result.extend((point%32, point//32))
     return bytes(result)

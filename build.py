@@ -82,13 +82,28 @@ def sprite_source(name):
     return '\n'.join(result) + '\n'
 
 
+def atlas_digits():
+    # Two 6-pixel columns centred in the 16 pixels before the room icon.
+    folder = ROOT / 'design/type'
+    font = (folder / 'font.bin').read_bytes()
+    widths = (folder / 'widths.bin').read_bytes()
+    digits = bytearray()
+    for left in (2, 0):
+        for char in '0123456789':
+            i = ord(char) - 32
+            shift = left + (6 - widths[i]) // 2
+            digits.extend(row >> shift for row in font[i * 8:i * 8 + 8])
+    return digits
+
+
 def prepare_assets(folder, settings_preview=False):
+    (folder / 'atlas-digits.bin').write_bytes(atlas_digits())
     for sheet in ('features', 'atlas'):
         (folder / (sheet + '_sprites.asm')).write_text(sprite_source(sheet))
     screen = (ROOT / 'art/title.scr').read_bytes()
     if len(screen) != 6912:
         raise ValueError('Expected one Spectrum screen.')
-    for asset, stride in dict(names=12, links=4, layout=30, stages=1, prizes=1, spawns=6).items():
+    for asset, stride in dict(names=12, links=4, layout=30, stages=1, prizes=1, spawns=10).items():
         if (ROOT / 'world' / (asset + '.bin')).stat().st_size != 42 * stride:
             raise ValueError(f'Expected 42 rooms in {asset}.bin')
     (folder / 'title.packed').write_bytes(pack_asset(screen))

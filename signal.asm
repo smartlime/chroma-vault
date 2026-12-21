@@ -8,7 +8,7 @@ signal_shatter:
     halt
     ld a,b
     ld (burst_time),a
-    xor a
+    ld a,1
     call burst_shards
     call play_fx
     pop bc
